@@ -54,6 +54,31 @@ Each element is read twice and written once: 3 × 4 MB ≈ 12.6 MB in 0.046 ms �
 against the T4's ~320 GB/s peak (**~85%**). One addition per 12 bytes moved means memory
 speed, not compute, sets the limit.
 
+## Rewritten from scratch: `y = 2x + 1`
+
+To check I really understood it, I wrote a new kernel myself, step by step, without
+copying: `y[i] = 2 * x[i] + 1`. Code in [`rewrite-from-scratch/`](rewrite-from-scratch/).
+
+| Step | Code | Time |
+|---|---|---|
+| CPU (`g++`, no optimization flags) | [1_cpu.cpp](rewrite-from-scratch/1_cpu.cpp) | 3.8 ms |
+| GPU, 1 thread | [2_gpu_1thread.cu](rewrite-from-scratch/2_gpu_1thread.cu) | 92 ms |
+| GPU, 1 block of 256 | [3_gpu_256threads.cu](rewrite-from-scratch/3_gpu_256threads.cu) | 3.5 ms |
+| GPU, 4,096 blocks | [4_gpu_many_blocks.cu](rewrite-from-scratch/4_gpu_many_blocks.cu) | 3.0 ms |
+| GPU, + prefetch | [5_gpu_prefetch.cu](rewrite-from-scratch/5_gpu_prefetch.cu) | **0.042 ms** |
+
+Same pattern as vector add: the GPU only wins once there are enough threads *and* the data
+is already on the GPU.
+
+Two honest notes:
+- **A typo that didn't break anything.** I first launched `<<<4069, 256>>>` instead of
+  4,096 blocks, which is ~7,000 threads short of one per element. It still gave
+  `Max error: 0`, because the **grid-stride loop** makes the threads that exist pick up
+  the leftover elements. Fixed in the code here; the time barely changed.
+- **The CPU baseline is unoptimized.** Built with `g++ -O2`, the same CPU loop is several
+  times faster (well under 1 ms in a quick test). The GPU kernel still wins, but by less
+  than the table suggests. That's the fair comparison to use.
+
 ## Takeaways
 - Map every thread to a unique element, and verify that it is.
 - Check correctness before trusting a time.
